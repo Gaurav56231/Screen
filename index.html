@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Screen Sharing via PeerJS</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+  <style>
+    body { font-family: sans-serif; padding: 20px; text-align: center; background: #f0f0f0; }
+    input, select, button { padding: 10px; margin: 10px; width: 80%; max-width: 300px; }
+    video { width: 90%; margin-top: 20px; border: 2px solid #333; border-radius: 12px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+
+  <h2>📺 Peer-to-Peer Screen Share</h2>
+
+  <input id="username" placeholder="Enter your name" />
+  <br>
+  <select id="role">
+    <option value="sender">I want to share my screen</option>
+    <option value="receiver">I want to receive screen</option>
+  </select>
+  <br>
+  <button onclick="initPeer()">Start</button>
+
+  <div id="senderUI" class="hidden">
+    <input id="target" placeholder="Enter receiver name" />
+    <button onclick="share()">Send Screen Share Request</button>
+  </div>
+
+  <div id="receiverUI" class="hidden">
+    <p>Waiting for screen request...</p>
+  </div>
+
+  <video id="video" autoplay playsinline class="hidden"></video>
+
+  <script>
+    let peer, conn, currentCall;
+    const video = document.getElementById("video");
+
+    function initPeer() {
+      const name = document.getElementById("username").value.trim();
+      const role = document.getElementById("role").value;
+
+      if (!name) return alert("Enter a username.");
+
+      peer = new Peer(name);
+
+      peer.on("open", id => {
+        console.log("🟢 Connected as:", id);
+
+        if (role === "sender") {
+          document.getElementById("senderUI").classList.remove("hidden");
+        } else {
+          document.getElementById("receiverUI").classList.remove("hidden");
+
+          peer.on("connection", incoming => {
+            conn = incoming;
+            console.log("🔌 Receiver connected with", conn.peer);
+            conn.on("data", msg => {
+              console.log("📥 Got:", msg);
+              if (msg === "screen-request") {
+                const accept = confirm(`${conn.peer} wants to share screen. Accept?`);
+                conn.send(accept ? "accepted" : "rejected");
+              }
+            });
+          });
+
+          peer.on("call", call => {
+            console.log("📞 Incoming media call from", call.peer);
+            call.answer(); // no media from receiver
+            call.on("stream", stream => {
+              video.srcObject = stream;
+              video.classList.remove("hidden");
+            });
+          });
+        }
+      });
+
+      peer.on("error", err => {
+        alert("❌ Error: " + err.message);
+      });
+    }
+
+    async function share() {
+      const target = document.getElementById("target").value.trim();
+      if (!target) return alert("Enter receiver's name.");
+
+      conn = peer.connect(target);
+
+      conn.on("open", () => {
+        console.log("✅ Data connection to", target);
+
+        // Wait for response before sending stream
+        conn.on("data", async response => {
+          console.log("📩 Sender received:", response);
+          if (response === "accepted") {
+            try {
+              const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+              const call = peer.call(target, stream);
+              call.on("close", () => alert("Screen share ended."));
+            } catch (err) {
+              alert("Failed to share screen: " + err.message);
+            }
+          } else if (response === "rejected") {
+            alert("Receiver rejected the request.");
+          } else {
+            alert("Unknown response: " + response);
+          }
+        });
+
+        // Now send request
+        conn.send("screen-request");
+      });
+
+      conn.on("error", err => {
+        alert("Data connection failed: " + err.message);
+      });
+    }
+  </script>
+</body>
+</html>
